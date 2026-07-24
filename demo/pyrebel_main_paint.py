@@ -30,6 +30,7 @@ parser.add_argument("-i","--input",help="Input file name.")
 parser.add_argument("-et","--edge_threshold",help="Threshold of edge detection.")
 parser.add_argument("-b","--block_threshold",help="Block threshold.")
 parser.add_argument("-p","--paint_threshold",help="Paint threshold.")
+parser.add_argument("-s","--scale_factor",help="Scale factor.")
 args=parser.parse_args()
 
 if args.edge_threshold:
@@ -44,14 +45,22 @@ if args.paint_threshold:
     paint_threshold=int(args.paint_threshold)
 else:
     paint_threshold=5
-      
+if args.scale_factor:
+    scale_factor=float(args.scale_factor)
+else:
+    scale_factor=1
+    
 while 1:
     start_time=time.time()    
     if args.input:
-        img_array=np.array(Image.open(args.input).convert('L'))
-        img_array_rgb=np.array(Image.open(args.input).convert('RGB'))
+        #img_array=np.array(Image.open(args.input).convert('L'))
+        img_array_rgb_i=Image.open(args.input).convert('RGB')
     else:
         print("No input file.")
+        break
+    img_array_rgb=np.array(img_array_rgb_i.resize((int(img_array_rgb_i.width*scale_factor),int(img_array_rgb_i.height*scale_factor)),Image.BICUBIC))
+    img_array=np.array(Image.fromarray(img_array_rgb).convert('L'))
+    
     img_array_rgb_d=cuda.to_device(img_array_rgb)
     edge=Edge(img_array)
     edge.find_edges(edge_threshold)
