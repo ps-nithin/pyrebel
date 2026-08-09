@@ -73,8 +73,8 @@ def clone_image_rgb(img_array_orig,image_to_clone,img_cloned,color):
 def join_edges(edges_d,out_image_d,threshold,color):
     r,c=cuda.grid(2)
     if threshold<r<edges_d.shape[0]-threshold-1 and threshold<c<edges_d.shape[1]-threshold-1 and edges_d[r][c]==color:
-        #if edges_d[r-1][c]==edges_d[r+1][c]==color or edges_d[r][c-1]==edges_d[r][c+1]==color:
-        #    return
+        if edges_d[r-1][c]!=0 and edges_d[r+1][c]!=0 and edges_d[r][c-1]!=0 and edges_d[r][c+1]!=0 and edges_d[r-1][c-1]!=0 and edges_d[r-1][c+1]!=0 and edges_d[r+1][c-1]!=0 and edges_d[r+1][c+1]!=0:
+            return
         for rrr in range(r-threshold,r+threshold+1):
             for ccc in range(c-threshold,c+threshold+1):
                 if edges_d[rrr][ccc]==color:
@@ -247,14 +247,14 @@ def process_image(img_array_rgb_orig):
 
     edges_rgb_h=edges_rgb_d.copy_to_host()
     edges_painted=paint_edges(edges_rgb_h,edges_joined,block_threshold,3)
-        
-    # Save the output to disk.    
+    
+    # Save the output to disk.
     Image.fromarray(edges_painted).convert('RGB').save("edges_painted.png")
     Image.fromarray(edges_joined).convert('RGB').save("output_joined.png")
     Image.fromarray(edges_single_h).convert('RGB').save("output.png")
     Image.fromarray(edges1).convert('RGB').save("edges.png")
     Image.fromarray(img_array_rgb_orig).convert('RGB').save("frame.png")
-    print("Finished in",time.time()-start_time,"seconds at",float(1/(time.time()-start_time)),"fps.")  
+    #print("Finished in",time.time()-start_time,"seconds at",float(1/(time.time()-start_time)),"fps.")  
 
 def process_input():
     img_array_rgb=np.array(Image.open(args.input).convert('RGB'))
@@ -270,7 +270,7 @@ def process_input():
         crop_c=img_width//2    
     while 1:
         crop_width=OUTPUT_RESOLUTION//scale_factor
-        if OUTPUT_RESOLUTION>img_width or OUTPUT_RESOLUTION>img_width:
+        if OUTPUT_RESOLUTION>img_width or OUTPUT_RESOLUTION>img_width or crop_width>img_width or crop_width>img_height:
             crop_width=-1
             crop_r=-1
             crop_c=-1
@@ -329,7 +329,7 @@ def process_camera_gst():
         ])
         
     # Create pipeline
-    pipeline = Gst.parse_launch(usb_pipeline) # Choose USB or CSI camera pipeline string as required
+    pipeline = Gst.parse_launch(csi_pipeline) # Choose USB or CSI camera pipeline string as required
     appsink = pipeline.get_by_name("sink")
 
     # Start the pipeline
@@ -337,6 +337,7 @@ def process_camera_gst():
 
     # Main loop
     while 1:
+        start_time=time.time()
         sample = appsink.emit("try-pull-sample", 1000*Gst.MSECOND)
         if sample:
             buffer = sample.get_buffer()
@@ -364,7 +365,7 @@ def process_camera_gst():
                 if crop_c==1.5:
                     crop_c=img_width//2
                 crop_width=OUTPUT_RESOLUTION//scale_factor
-                if OUTPUT_RESOLUTION>img_width or OUTPUT_RESOLUTION>img_width:
+                if OUTPUT_RESOLUTION>img_width or OUTPUT_RESOLUTION>img_width or crop_width>img_width or crop_width>img_height:
                     crop_width=-1
                     crop_r=-1
                     crop_c=-1
@@ -373,7 +374,7 @@ def process_camera_gst():
                 process_image(frame_scaled)                
             else:
                 print("Buffer mapping failed.")
-
+        print("Finished in",time.time()-start_time,"seconds at",float(1/(time.time()-start_time)),"fps.")    
     # Clean up
     pipeline.set_state(Gst.State.NULL)
     print("Pipeline stopped.")
@@ -395,38 +396,52 @@ def on_press(key):
     global scale_factor
     global crop_r,crop_c,crop_width
     global edge_threshold
+    global img_width,img_height
+    
     step=crop_width//15
     
     # `up arrow` key moves the crop position up.
     if key==keyboard.Key.up:
-        if crop_r>0:
+        if crop_r==-1:
+            crop_r=img_height//2
+        elif crop_r>0:
             crop_r-=step
             
     # `down arrow` key moves the crop position down.            
     if key==keyboard.Key.down:
-        if crop_r<img_height:
+        if crop_r==-1:
+            crop_r=img_height//2
+        elif crop_r<img_height:
             crop_r+=step
             
     # `left arrow` key moves the crop position left.            
     if key==keyboard.Key.left:
-        if crop_c>0:
+        if crop_c==-1:
+            crop_c=img_width//2
+        elif crop_c>0:
             crop_c-=step
             
     # `right arrow` key moves the crop position right.            
     if key==keyboard.Key.right:
-        if crop_c<img_width:
+        if crop_c==-1:
+            crop_c=img_width//2
+        elif crop_c<img_width:
             crop_c+=step  
             
     # `+` Plus key zooms in the crop
     if key==keyboard.KeyCode.from_char('+'):
-        if scale_factor<12:
+        if scale_factor<1:
+            scale_factor+=0.1
+        elif 1<=scale_factor<12:
             scale_factor+=0.5
             
-    # `-` Plus key zooms out the crop            
+    # `-` Minus key zooms out the crop            
     if key==keyboard.KeyCode.from_char('-'):
         if scale_factor>1:
             scale_factor-=0.5
-    
+        elif scale_factor>0.15 and scale_factor<=1:
+            scale_factor-=0.1
+            
     # `t` Lowercase t increases `edge_threshold`
     if key==keyboard.KeyCode.from_char('t'):
         if edge_threshold<100:

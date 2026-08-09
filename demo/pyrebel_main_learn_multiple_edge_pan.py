@@ -52,7 +52,7 @@ else:
 if args.edge_threshold:
     edge_threshold=int(args.edge_threshold)
 else:
-    edge_threshold=20
+    edge_threshold=10
 if args.block_threshold:
     block_threshold=int(args.block_threshold)
 else:
@@ -87,6 +87,7 @@ def on_press(key):
     global crop_r,crop_c,crop_width
     global RESOLUTION_THRESHOLD
     global edge_threshold
+    global img_width,img_height
     global learn
     step=crop_width//15
     
@@ -97,33 +98,45 @@ def on_press(key):
         
     # `up arrow` key moves the crop position up.
     if key==keyboard.Key.up:
-        if crop_r>0:
+        if crop_r==-1:
+            crop_r=img_height//2
+        elif crop_r>0:
             crop_r-=step
             
     # `down arrow` key moves the crop position down.
     if key==keyboard.Key.down:
-        if crop_r<img_height:
+        if crop_r==-1:
+            crop_r=img_height//2
+        elif crop_r<img_height:
             crop_r+=step
             
     # `left arrow` key moves the crop position left.
     if key==keyboard.Key.left:
-        if crop_c>0:
+        if crop_c==-1:
+            crop_c=img_width//2
+        elif crop_c>0:
             crop_c-=step
             
     # `right arrow` key moves the crop position right.
     if key==keyboard.Key.right:
-        if crop_c<img_width:
+        if crop_c==-1:
+            crop_c=img_width//2
+        elif crop_c<img_width:
             crop_c+=step  
             
     # `+` Plus key zooms in the crop
     if key==keyboard.KeyCode.from_char('+'):
-        if scale_factor<12:
+        if scale_factor<1:
+            scale_factor+=0.1
+        elif 1<=scale_factor<12:
             scale_factor+=0.5
             
     # `-` Minus key zooms out the crop
     if key==keyboard.KeyCode.from_char('-'):
         if scale_factor>1:
             scale_factor-=0.5
+        elif scale_factor>0.15 and scale_factor<=1:
+            scale_factor-=0.1
             
     # `t` Lowercase t increases `edge_threshold`
     if key==keyboard.KeyCode.from_char('t'):
@@ -265,16 +278,16 @@ def learn_recognize(img_array,learn,sign_name=""):
             print(i)
         print(recognized[1])
         print("recognize time=",time.time()-rt)
-        draw_image=Image.fromarray(img_scaled).convert('RGB')
+        draw_image=Image.fromarray(img_array).convert('RGB')
         draw = ImageDraw.Draw(draw_image)
         text_color=(255,0,0)
-        font=ImageFont.load_default(size=30)
+        font=ImageFont.load_default(size=15)
         for i,blob_i in enumerate(blob_indices):
             if len(list(itertools.chain.from_iterable(recognized[0][i])))==0:
                 continue
             pos_i=nz_a[blob_i]
-            r=int(pos_i/scaled_shape[1])
-            c=pos_i%scaled_shape[1]           
+            r=int(pos_i/scaled_shape[1]/3)
+            c=int((pos_i%scaled_shape[1])/3)           
             text=recognized[0][i][0][0]+"("+str(recognized[0][i][0][1])+")"
             draw.text((c,r),text,fill=text_color,font=font)
         draw_image.save('output_text.png')
@@ -504,7 +517,7 @@ def learn_input(learn_args):
         if crop_c==1.5:
             crop_c=img_width//2    
         crop_width=OUTPUT_RESOLUTION//scale_factor
-        if OUTPUT_RESOLUTION>img_width or OUTPUT_RESOLUTION>img_width:
+        if OUTPUT_RESOLUTION>img_width or OUTPUT_RESOLUTION>img_width or crop_width>img_width or crop_width>img_height:
             crop_width=-1
             crop_r=-1
             crop_c=-1
@@ -533,7 +546,7 @@ def recognize_input(recognize_args):
     while 1:
         start_time=time.time()        
         crop_width=OUTPUT_RESOLUTION//scale_factor
-        if OUTPUT_RESOLUTION>img_width or OUTPUT_RESOLUTION>img_width:
+        if OUTPUT_RESOLUTION>img_width or OUTPUT_RESOLUTION>img_width or crop_width>img_width or crop_width>img_height:
             crop_width=-1
             crop_r=-1
             crop_c=-1
@@ -578,7 +591,7 @@ def process_camera_gst():
     global learn
     # GStreamer pipeline string for CSI camera
     csi_pipeline=" ! ".join([
-        "nvarguscamerasrc sensor-id=0 tnr-mode=2 tnr-strength=1.0",  # Adjust sensor-id if multiple cameras
+        "nvarguscamerasrc sensor-id=0",  # Adjust sensor-id if multiple cameras
         "video/x-raw(memory:NVMM), width=(int)1920, height=(int)1024, format=(string)NV12, framerate=(fraction)30/1",
         "nvvidconv",
         "video/x-raw, format=(string)BGRx",
@@ -596,7 +609,7 @@ def process_camera_gst():
         ])
         
     # Create pipeline
-    pipeline = Gst.parse_launch(usb_pipeline) # Choose USB or CSI camera pipeline string as required
+    pipeline = Gst.parse_launch(csi_pipeline) # Choose USB or CSI camera pipeline string as required
     appsink = pipeline.get_by_name("sink")
 
     # Start the pipeline
@@ -633,6 +646,10 @@ def process_camera_gst():
                 if crop_c==1.5:
                     crop_c=img_width//2
                 crop_width=OUTPUT_RESOLUTION//scale_factor
+                if OUTPUT_RESOLUTION>img_width or OUTPUT_RESOLUTION>img_width or crop_width>img_width or crop_width>img_height:
+                    crop_width=-1
+                    crop_r=-1
+                    crop_c=-1
                 print("crop_width=",crop_width)
                 frame_scaled=crop_and_scale_frame(frame,scale_factor,crop_width,crop_r,crop_c)                                
                 img_edges=process_image_edges(frame_scaled)
