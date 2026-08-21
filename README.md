@@ -70,7 +70,8 @@ Usage:<br>```python3 pyrebel_main_edge_join_pan.py --input images/lotus.jpg```<b
 You can use keyboard shortcuts to drive focus and movements. `Arrow` keys for movements, `plus / minus` keys for focus and `t` / `shift+t` for edge threshold.<br>
 Optional arguments,<br>
    1. ```--camera 1``` Selects camera as input source.
-   2. ```--output_resolution <value>``` Selects the output resolution. (Defaults to 600).<br><br>
+   2. ```--output_resolution <value>``` Selects the output resolution. (Defaults to 600).<br>
+
 The output is written to 'output_joined.png'.
 
 ## 6. Pattern recognition demo
