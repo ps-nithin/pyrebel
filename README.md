@@ -64,7 +64,16 @@ Running ```python3 pyrebel_main_paint.py --input images/elephant.jpg --edge_thre
 Below is the sample input image,<br><br>
 <img src="https://github.com/ps-nithin/pyrebel/raw/4ad41676cdc3dde417e0bcc1cedad2b597f57fba/images/small_elephant.jpg"></img><br>Below is the output image,<br><br><img src="https://github.com/ps-nithin/pyrebel/raw/0b2e226a716097ad0839bfdd0d097dcad3b09633/images/output_elephant2.png"></img>
 
-## 5. Pattern recognition demo
+## 5. Abstract focusing
+This is a demo of abstract focusing done using data abstraction. It tries to mimic eye movements / saccades / glance.<br>
+Usage:<br>```python3 pyrebel_main_edge_join_pan.py --input images/lotus.jpg```<br><br>
+You can use keyboard shortcuts to drive focus and movements. `Arrow` keys for movements, `plus / minus` keys for focus and `t` / `shift+t` for edge threshold.<br>
+Optional arguments,<br>
+   1. ```--camera 1``` Selects camera as input source.
+   2. ```--output_resolution <value>``` Selects the output resolution. (Defaults to 600).<br><br>
+The output is written to 'output_joined.png'.
+
+## 6. Pattern recognition demo
 This is a demo of pattern recognition achieved using data abstraction.<br>
 1. Learning<br>
    Usage: ```python3 pyrebel_main_learn_multiple.py --learn /path/to/image/directory/```<br>
