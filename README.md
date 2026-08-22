@@ -68,8 +68,9 @@ Below is the sample input image,<br><br>
 This is a demo of abstract focusing done using data abstraction. It tries to mimic eye movements / saccades / glance.<br>
 Usage:<br>```python3 pyrebel_main_edge_join_pan.py --input images/lotus.jpg```<br><br>
 You can use keyboard shortcuts to drive focus and movements. `Arrow` keys for movements, `plus / minus` keys for focus and `t` / `shift+t` for edge threshold.<br>
+
 Optional arguments,<br>
-   1. ```--camera 1``` Selects camera as input source.
+   1. ```--camera 1``` Selects camera as input source. (Input `csi_pipeline` / `usb_pipeline` to `Gst.parse_launch()` as required).
    2. ```--output_resolution <value>``` Selects the output resolution. (Defaults to 600).<br>
 
 The output is written to 'output_joined.png'.
@@ -90,6 +91,17 @@ Optional arguments,
    
 The output is written to 'output_text.png'. To reset the knowledge base just delete file 'know_base.pkl' in the current working directory.<br>
 See how the program learns and recognizes patterns <a href="docs/sign.MD">here</a><br>
+
+## 6.1 Pattern recognition with focusing
+This is a demo of pattern recognition combined with focusing.
+Usage:<br>```python3 pyrebel_main_learn_multiple_edge_pan.py --camera 1```<br><br>
+You can use keyboard shortcuts to drive focus, movements and activate learning mode. `Arrow` keys for movements, `plus / minus` keys for focus, `t` / `shift+t` for edge threshold and `l` key for activating learning mode. On activating learning mode you can see the learned patterns in 'inside.png'.<br>
+
+Optional arguments,<br>
+   1. ```--input <filename>``` Selects image as input source.
+   2. ```--output_resolution <value>``` Selects the output resolution. (Defaults to 600).<br>
+
+The output is written to 'output_text.png'.
 
 # Docs <a href="https://github.com/ps-nithin/pyrebel/blob/main/docs/DOCS.md">here</a>
 # Read more <a href="https://github.com/ps-nithin/pyrebel/blob/main/docs/intro-r2.pdf">here</a>
