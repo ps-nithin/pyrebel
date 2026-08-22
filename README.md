@@ -93,13 +93,14 @@ The output is written to 'output_text.png'. To reset the knowledge base just del
 See how the program learns and recognizes patterns <a href="docs/sign.MD">here</a><br>
 
 ## 6.1 Pattern recognition with focusing
-This is a demo of pattern recognition combined with focusing.
+This is a demo of pattern recognition combined with focusing.<br>
 Usage:<br>```python3 pyrebel_main_learn_multiple_edge_pan.py --camera 1```<br><br>
 You can use keyboard shortcuts to drive focus, movements and activate learning mode. `Arrow` keys for movements, `plus / minus` keys for focus, `t` / `shift+t` for edge threshold and `l` key for activating learning mode. On activating learning mode you can see the learned patterns in 'inside.png'.<br>
 
 Optional arguments,<br>
-   1. ```--input <filename>``` Selects image as input source.
-   2. ```--output_resolution <value>``` Selects the output resolution. (Defaults to 600).<br>
+   1. ```--recognize <filename>``` Selects image for recognizing.
+   2. ```--learn <filename>``` Selects image for learning.
+   3. ```--output_resolution <value>``` Selects the output resolution. (Defaults to 600).<br>   
 
 The output is written to 'output_text.png'.
 
