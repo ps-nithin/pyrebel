@@ -236,8 +236,13 @@ def learn_recognize(img_array,learn,sign_name=""):
     Image.fromarray(out_image_h).convert('RGB').save("inside.png")                    
     
     if learn:
+        if len(blob_indices)==1:
+            resume=input("Single blob. Do you want to continue? (y/N) : ")
+            if resume.lower()=="n" or resume=="":
+                print("Skipping..")
+                return
         if len(blob_indices)>1:
-            resume=input("Multiple blobs. Do you want to continue? (y/n) : ")
+            resume=input("Multiple blobs. Do you want to continue? (y/N) : ")
             if resume.lower()=="n" or resume=="":
                 print("Skipping..")
                 return    
@@ -347,8 +352,8 @@ def clone_image_rgb(img_array_orig,image_to_clone,img_cloned,color):
 def join_edges(edges_d,out_image_d,threshold,color):
     r,c=cuda.grid(2)
     if threshold<r<edges_d.shape[0]-threshold-1 and threshold<c<edges_d.shape[1]-threshold-1 and edges_d[r][c]==color:
-        #if edges_d[r-1][c]==edges_d[r+1][c]==color or edges_d[r][c-1]==edges_d[r][c+1]==color:
-        #    return
+        if edges_d[r-1][c]!=0 and edges_d[r+1][c]!=0 and edges_d[r][c-1]!=0 and edges_d[r][c+1]!=0 and edges_d[r-1][c-1]!=0 and edges_d[r-1][c+1]!=0 and edges_d[r+1][c-1]!=0 and edges_d[r+1][c+1]!=0:
+            return
         for rrr in range(r-threshold,r+threshold+1):
             for ccc in range(c-threshold,c+threshold+1):
                 if edges_d[rrr][ccc]==color:
