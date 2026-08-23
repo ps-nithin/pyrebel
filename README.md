@@ -98,8 +98,7 @@ Usage:<br>```python3 pyrebel_main_learn_multiple_edge_pan.py --camera 1```<br><b
 You can use keyboard shortcuts to drive focus, movements and activate learning mode. `Arrow` keys for movements, `plus / minus` keys for focus, `t` / `shift+t` for edge threshold and `l` key for activating learning mode. On activating learning mode you can see the learned patterns in 'inside.png'.<br>
 
 Optional arguments,<br>
-   1. ```--recognize <filename>``` Selects image for recognizing.
-   2. ```--learn <filename>``` Selects image for learning.
+   1. ```--input <filename>``` Selects file as input source.
    3. ```--output_resolution <value>``` Selects the output resolution. (Defaults to 600).<br>   
 
 The output is written to 'output_text.png'.
