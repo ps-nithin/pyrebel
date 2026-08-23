@@ -32,9 +32,8 @@ from pyrebel.utils import *
         
 parser=argparse.ArgumentParser()
 parser.add_argument("-t","--abs_threshold",help="Threshold of abstraction.")
-parser.add_argument("-l","--learn",help="Symbol to learn.")
-parser.add_argument("-r","--recognize",help="Recognize the signature.")
 parser.add_argument("-c","--camera",help="Learn/recognize camera.")
+parser.add_argument("-i","--input",help="Learn/recognize input file.")
 parser.add_argument("-et","--edge_threshold",help="Threshold of edge detection.")
 parser.add_argument("-b","--block_threshold",help="Block threshold.")
 parser.add_argument("-p","--paint_threshold",help="Paint threshold.")
@@ -491,78 +490,6 @@ def process_image_edges(img_array_rgb_orig):
     print("Finished edges in",time.time()-start_time,"seconds at",float(1/(time.time()-start_time)),"fps.")  
     return edges_single_h
 
-def learn_input(learn_args):
-    learn_n=0
-    if learn_args[-1]!='/':
-        learn_single=True
-        sign_name=learn_args.split("/")[-1]
-        ip_files_n=1
-    else:
-        learn_single=False
-        ip_files=os.listdir(learn_args)
-        ip_files_n=len(ip_files)
-      
-    while 1:
-        if learn_single:
-            #img_array=open_image(args.learn).astype('int32')
-            img_array_rgb=np.array(Image.open(learn_args).convert('RGB'))
-        else:
-            sign_name=ip_files[learn_n]
-            #img_array=open_image(args.learn+ip_files[learn_n]).astype('int32')
-            img_array_rgb=np.array(Image.open(learn_args+ip_files[learn_n]).convert('RGB'))
-        
-        global img_height
-        global img_width
-        global scale_factor
-        global crop_r,crop_c
-        img_height=img_array_rgb.shape[0]
-        img_width=img_array_rgb.shape[1]
-        if crop_r==1.5:
-            crop_r=img_height//2
-        if crop_c==1.5:
-            crop_c=img_width//2    
-        crop_width=OUTPUT_RESOLUTION//scale_factor
-        if OUTPUT_RESOLUTION>img_width or OUTPUT_RESOLUTION>img_width or crop_width>img_width or crop_width>img_height:
-            crop_width=-1
-            crop_r=-1
-            crop_c=-1
-        print("crop_width=",crop_width)
-        start_time=time.time()
-        img_array_scaled=crop_and_scale_frame(img_array_rgb,scale_factor,crop_width,crop_r,crop_c)
-        img_edges=process_image_edges(img_array_scaled)  
-        learn_recognize(img_edges,True,sign_name)
-        print("Finished in total of",time.time()-start_time,"seconds at",float(1/(time.time()-start_time)),"fps.")
-        learn_n+=1
-        if learn_n==ip_files_n:
-            break
-            
-def recognize_input(recognize_args):
-    global img_height
-    global img_width
-    global scale_factor
-    global crop_r,crop_c
-    img_array_rgb=np.array(Image.open(recognize_args).convert('RGB'))
-    img_height=img_array_rgb.shape[0]
-    img_width=img_array_rgb.shape[1]
-    if crop_r==1.5:
-        crop_r=img_height//2
-    if crop_c==1.5:
-        crop_c=img_width//2 
-    while 1:
-        start_time=time.time()        
-        crop_width=OUTPUT_RESOLUTION//scale_factor
-        if OUTPUT_RESOLUTION>img_width or OUTPUT_RESOLUTION>img_width or crop_width>img_width or crop_width>img_height:
-            crop_width=-1
-            crop_r=-1
-            crop_c=-1
-        print("crop_width=",crop_width)
-        img_array_scaled=crop_and_scale_frame(img_array_rgb,scale_factor,crop_width,crop_r,crop_c)
-        
-        img_edges=process_image_edges(img_array_scaled)  
-        learn_recognize(img_edges,False)
-        print("Finished in total of",time.time()-start_time,"seconds at",float(1/(time.time()-start_time)),"fps.")  
-        #break
-
 def crop_and_scale_frame(img_array_rgb_orig,scale_factor=1,crop_width=-1,crop_r=-1,crop_c=-1):
     #scale_factor=int(2048/max(img_array_rgb_orig.shape))
     print("scale=",scale_factor)
@@ -586,6 +513,53 @@ def crop_and_scale_frame(img_array_rgb_orig,scale_factor=1,crop_width=-1,crop_r=
     #img_array=np.array(img_array_i.resize((int(img_array_rgb_i.width*scale_factor),int(img_array_rgb_i.height*scale_factor)),Image.LANCZOS))
     img_array_rgb=np.array(img_array_rgb_i.resize((int(img_array_rgb_i.width*scale_factor),int(img_array_rgb_i.height*scale_factor)),Image.LANCZOS))
     return img_array_rgb
+
+def process_input(file_name):
+    global learn
+    # Main loop
+    while 1:
+        time.sleep(3)
+        start_time=time.time()
+        frame=np.array(Image.open(file_name).convert('RGB'))
+        global img_width
+        global img_height
+        global scale_factor
+        global crop_r,crop_c,crop_width
+        global learn,listener,sign_name
+        img_width=frame.shape[1]
+        img_height=frame.shape[0]
+        if crop_r==1.5:
+            crop_r=img_height//2
+        if crop_c==1.5:
+            crop_c=img_width//2
+        crop_width=OUTPUT_RESOLUTION//scale_factor
+        if OUTPUT_RESOLUTION>img_width or OUTPUT_RESOLUTION>img_height or crop_width>img_width or crop_width>img_height:
+            crop_width=-1
+            crop_r=-1
+            crop_c=-1
+        print("crop_width=",crop_width)
+        frame_scaled=crop_and_scale_frame(frame,scale_factor,crop_width,crop_r,crop_c)                                
+        img_edges=process_image_edges(frame_scaled)
+        if learn:
+            termios.tcflush(sys.stdin, termios.TCIFLUSH)
+            sign_name=input("Enter pattern name (blank to skip):")
+            if sign_name=="":
+                print("Skipping..")
+                learn=False
+                if not listener.is_alive():
+                    listener = keyboard.Listener(on_press=on_press)
+                    listener.start()
+                print("Finished in total of",time.time()-start_time,"seconds at",float(1/(time.time()-start_time)),"fps.\n") 
+                continue
+            learn_recognize(img_edges,learn,sign_name)
+            if not listener.is_alive():
+                    listener = keyboard.Listener(on_press=on_press)
+                    listener.start()
+            learn=False
+        else:
+            learn_recognize(img_edges,learn,sign_name)
+            
+        print("Finished in total of",time.time()-start_time,"seconds at",float(1/(time.time()-start_time)),"fps.\n")                
 
 def process_camera_gst():
     import gi
@@ -651,7 +625,7 @@ def process_camera_gst():
                 if crop_c==1.5:
                     crop_c=img_width//2
                 crop_width=OUTPUT_RESOLUTION//scale_factor
-                if OUTPUT_RESOLUTION>img_width or OUTPUT_RESOLUTION>img_width or crop_width>img_width or crop_width>img_height:
+                if OUTPUT_RESOLUTION>img_width or OUTPUT_RESOLUTION>img_height or crop_width>img_width or crop_width>img_height:
                     crop_width=-1
                     crop_r=-1
                     crop_c=-1
@@ -697,10 +671,9 @@ sign_name=""
 def main():
     if args.camera:
         process_camera_gst()
-    if args.learn:
-        learn_input(args.learn)
-    if args.recognize:
-        recognize_input(args.recognize)
-        
+    elif args.input:
+        process_input(args.input)
+    else:
+        print("Invalid input.")
 if __name__ == '__main__':
     main()
