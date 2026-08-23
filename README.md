@@ -101,6 +101,7 @@ Optional arguments,<br>
    1. ```--input <filename>``` Selects file as input source.
    3. ```--output_resolution <value>``` Selects the output resolution. (Defaults to 600).<br>   
 
+(Note: Make sure that the dimensions of the input image (camera or file) is greater than `--output_resolution`).
 The output is written to 'output_text.png'.
 
 # Docs <a href="https://github.com/ps-nithin/pyrebel/blob/main/docs/DOCS.md">here</a>
