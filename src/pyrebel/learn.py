@@ -148,6 +148,7 @@ class Learn:
         self.nz_ba_sign_array2_str_signs=[]
         self.count_cum=[]
         self.count_h=[]
+        self.memory={}
 
     def init_signatures(self):
         ba_sign_array2_d=cuda.to_device(self.ba_sign_array2_h)        
@@ -560,6 +561,14 @@ class Learn:
                     blob_i_counter[blob_i]=[(most_sym,most_count)]
                 else:
                     blob_i_counter[blob_i]=recognized_concrete_ordered[:top_n]          
+                
+                if most_sym in self.memory:
+                    if blobs_indices[blob_i] in self.memory[most_sym]:
+                        self.memory[most_sym][blobs_indices[blob_i]]+=1
+                    else:
+                        self.memory[most_sym][blobs_indices[blob_i]]=1
+                else:
+                    self.memory[most_sym]={blobs_indices[blob_i]:1}
                     
             recognized_abstract_ordered=Counter(recognized_abstract).most_common(memory)            
             return [blob_i_counter,recognized_abstract_ordered]
@@ -792,3 +801,6 @@ class Learn:
         
     def get_know_base(self):
         return self.know_base
+        
+    def get_memory(self):
+        return self.memory

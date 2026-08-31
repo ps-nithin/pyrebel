@@ -181,10 +181,6 @@ def learn_recognize(img_array,learn,sign_name=""):
     
     # Assign threshold of abstraction
     global RESOLUTION_THRESHOLD
-    if abs_threshold==-1:
-        threshold_h=pre.get_max_dist()*RESOLUTION_THRESHOLD
-    else:
-        threshold_h=np.full(len(bound_size),abs_threshold,dtype=np.float64)
         
     print("len(bound_data)=",len(bound_data))
     print("len(bound_size)=",len(bound_size))
@@ -246,7 +242,7 @@ def learn_recognize(img_array,learn,sign_name=""):
                 print("Skipping..")
                 return    
     # Initialize the abstraction class
-    abs=Abstract(bound_data,len(bound_size),init_bound_abstract,scaled_shape,True,threshold_h)
+    abs=Abstract(bound_data,len(bound_size),init_bound_abstract,scaled_shape,True,pre.get_max_dist(),RESOLUTION_THRESHOLD)
     
     n_layers=30
     # Initialize learning class
@@ -266,7 +262,7 @@ def learn_recognize(img_array,learn,sign_name=""):
             print("init signatures in",time.time()-ist)        
             break
         # Do one layer of abstraction
-        is_finished_abs=abs.do_abstract_one()
+        is_finished_abs=abs.do_abstract_one(abs_threshold)
         
     print("found signatures in",time.time()-fst)
     

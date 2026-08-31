@@ -87,12 +87,6 @@ while 1:
     bound_seed=pre.get_bound_seed()
     bound_seed_d=cuda.to_device(bound_seed)
     
-    # Assign threshold of abstraction
-    if abs_threshold==-1:
-        threshold_h=pre.get_max_dist()*0.05
-    else:
-        threshold_h=np.full(len(bound_size),abs_threshold,dtype=np.float64)
-    
     print("len(bound_data)=",len(bound_data))
     print("len(bound_size)=",len(bound_size))
     scaled_shape=pre.get_image_scaled().shape
@@ -142,7 +136,7 @@ while 1:
     
     
     # Initialize the abstraction class
-    abs=Abstract(bound_data,len(bound_size),init_bound_abstract,scaled_shape,True,threshold_h)
+    abs=Abstract(bound_data,len(bound_size),init_bound_abstract,scaled_shape,True,pre.get_max_dist(),0.05)
     
     n_layers=30
     # Initialize learning class
@@ -162,7 +156,7 @@ while 1:
             print("init signatures in",time.time()-ist)        
             break
         # Do one layer of abstraction
-        is_finished_abs=abs.do_abstract_one()
+        is_finished_abs=abs.do_abstract_one(abs_threshold)
             
     print("found signatures in",time.time()-fst)
     

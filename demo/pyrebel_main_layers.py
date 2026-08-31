@@ -60,13 +60,7 @@ while 1:
     # Get 1D array containing size of boundaries of blobs in the array.
     bound_size=pre.get_bound_size()
     print("len(bound_data)=",len(bound_data))
-    
-    # Assign threshold of abstraction
-    if abs_threshold==-1:
-        threshold_h=pre.get_max_dist()*0.05
-    else:
-        threshold_h=np.full(len(bound_size),abs_threshold,dtype=np.float64)
-        
+     
     shape_d=cuda.to_device(img_array.shape)
     scaled_shape=[img_array.shape[0]*3,img_array.shape[1]*3]
     scaled_shape_d=cuda.to_device(scaled_shape)
@@ -78,7 +72,7 @@ while 1:
     cuda.synchronize()
     
     # Initialize the abstraction class
-    abs=Abstract(bound_data,len(bound_size),init_bound_abstract,scaled_shape,True,threshold_h)
+    abs=Abstract(bound_data,len(bound_size),init_bound_abstract,scaled_shape,True,pre.get_max_dist(),0.05)
     
     max_layers=20
     c=2
@@ -113,7 +107,7 @@ while 1:
         # Save the output to disk.
         Image.fromarray(out_image_h).convert('RGB').save("layer-"+str(c)+".png")        
         c+=1
-        is_finished=abs.do_abstract_one()
+        is_finished=abs.do_abstract_one(abs_threshold)
     
     print("Finished in total of",time.time()-start_time,"seconds at",float(1/(time.time()-start_time)),"fps.")
     break

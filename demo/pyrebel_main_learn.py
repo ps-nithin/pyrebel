@@ -78,14 +78,7 @@ while 1:
     init_bound_abstract=pre.get_init_abstract()
     # Get 1D array containing size of boundaries of blobs in the array.
     bound_size=pre.get_bound_size()
-    print("len(bound_data)=",len(bound_data))
-    
-    # Assign threshold of abstraction
-    if abs_threshold==-1:
-        threshold_h=pre.get_max_dist()*0.05
-    else:
-        threshold_h=np.full(len(bound_size),abs_threshold,dtype=np.float64)
-        
+    print("len(bound_data)=",len(bound_data))    
     scaled_shape=pre.get_image_scaled().shape
     
     # Select largest blob
@@ -113,7 +106,7 @@ while 1:
     
     
     # Initialize the abstraction class
-    abs=Abstract(bound_data,len(bound_size),init_bound_abstract,scaled_shape,True,threshold_h)
+    abs=Abstract(bound_data,len(bound_size),init_bound_abstract,scaled_shape,True,pre.get_max_dist(),0.05)
     
     n_layers=30
     # Initialize learning class
@@ -130,7 +123,7 @@ while 1:
         if is_finished or is_finished_abs:
             break
         # Do one layer of abstraction
-        is_finished_abs=abs.do_abstract_one()
+        is_finished_abs=abs.do_abstract_one(abs_threshold)
     
     print("found signatures in",time.time()-fst)
     

@@ -90,8 +90,9 @@ class Edge:
             cuda.synchronize()
             init_bound_abstract_h=init_bound_abstract_d.copy_to_host()
             
+            max_dist=np.full(img_rot45_h.shape[0],img_rot45_h.shape[1],dtype=np.float64) # Used as a placeholder to `max_dist_h` in `Abstract.__init__()`
             # Initialize the abstraction class
-            abs45=Abstract(img_wave45_h,img_rot45_h.shape[0],init_bound_abstract_h,img_rot45_h.shape,False)
+            abs45=Abstract(img_wave45_h,img_rot45_h.shape[0],init_bound_abstract_h,img_rot45_h.shape,False,max_dist)
             
             # Get the abstract points
             abs45.do_abstract_all(abs_threshold)
@@ -168,9 +169,11 @@ class Edge:
             init_abstract[img_array.shape[0]*img_array.shape[1],1](img_array_d,init_bound_abstract_d)
             cuda.synchronize()
             init_bound_abstract_h=init_bound_abstract_d.copy_to_host()
+            
+            max_dist=np.full(img_array.shape[0],img_array.shape[1],dtype=np.float64) # Used as a placeholder to `max_dist_h` in `Abstract.__init__()`
 
             # Initialize the abstraction class
-            abs=Abstract(img_wave_h,img_array.shape[0],init_bound_abstract_h,img_array.shape,False)
+            abs=Abstract(img_wave_h,img_array.shape[0],init_bound_abstract_h,img_array.shape,False,max_dist)
             
             # Get the abstract points
             abs.do_abstract_all(abs_threshold)

@@ -88,7 +88,7 @@ while 1:
     scaled_shape_d=cuda.to_device(scaled_shape)
     
     # Initialize the abstraction class
-    abs=Abstract(bound_data,len(bound_size),init_bound_abstract,scaled_shape,True)
+    abs=Abstract(bound_data,len(bound_size),init_bound_abstract,scaled_shape,True,pre.get_max_dist())
     abs.do_abstract_all(abs_threshold)
     abs_points=abs.get_abstract()
     abs_size=abs.get_abstract_size()

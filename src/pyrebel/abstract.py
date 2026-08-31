@@ -17,6 +17,7 @@ from pyrebel.getnonzeros import *
 import numpy as np
 from numba import cuda
 import cmath,math
+from math import sqrt
 
 @cuda.jit
 def find_ba_max_pd(nz_ba_d,nz_ba_size_d,bound_data_ordered_d,ba_max_pd_d,scaled_shape):
@@ -112,7 +113,7 @@ def find_next_ba_all(ba_max_pd_d,nz_ba_size_d,nz_ba_size_cum_d,bound_abstract_d,
         #    nz_ba_size_d[ci]+=1
 
 @cuda.jit
-def find_change(nz_ba_size_d,nz_ba_size_cum_d,nz_ba_d,bound_data_ordered_d,scaled_shape,ba_change_d,ba_sign_d):
+def find_change(nz_ba_size_d,nz_ba_size_cum_d,nz_ba_d,bound_data_ordered_d,scaled_shape,max_dist_d,ba_change_d,ba_sign_d,ba_dist_d):
     """Finds signatures for the current layer of abstraction."""
     
     ci=cuda.grid(1)
@@ -137,6 +138,7 @@ def find_change(nz_ba_size_d,nz_ba_size_cum_d,nz_ba_d,bound_data_ordered_d,scale
             ba_sign_d[n]=-1
         elif diff>0:
             ba_sign_d[n]=1
+        ba_dist_d[n]=sqrt(float(pow(b0-c0,2)+pow(b1-c1,2)))/max_dist_d[ci]
         n=nz_ba_size_cum_d[ci]+1
         s=0
         while 1:
@@ -160,6 +162,7 @@ def find_change(nz_ba_size_d,nz_ba_size_cum_d,nz_ba_d,bound_data_ordered_d,scale
                 ba_sign_d[n+s]=-1
             elif diff>0:
                 ba_sign_d[n+s]=1
+            ba_dist_d[n+s]=sqrt(float(pow(b0-c0,2)+pow(b1-c1,2)))/max_dist_d[ci]
             s+=1
 
 @cuda.jit(device=True)
@@ -175,17 +178,19 @@ def angle_diff(a,b):
 
 
 class Abstract:
-    def __init__(self,bound_data_ordered_h,n_bounds,bound_abstract_h,shape_h,is_closed,threshold_h=-1):
+    def __init__(self,bound_data_ordered_h,n_bounds,bound_abstract_h,shape_h,is_closed,max_dist_h,threshold_resolution=-1):
         # Inputs
         self.bound_data_ordered_d=cuda.to_device(bound_data_ordered_h)
         self.n_bounds=n_bounds
         self.init_bound_abstract_h=bound_abstract_h
         self.bound_abstract_h=bound_abstract_h
-        self.threshold_h=threshold_h
+        self.threshold_resolution=threshold_resolution
         self.shape_h=shape_h
         self.is_closed=is_closed
         self.pd=np.full(1,np.inf,dtype=np.float32)
         self.pd_change=0
+        self.max_dist_h=max_dist_h
+        self.max_dist_d=cuda.to_device(max_dist_h)
         if is_closed:
             self.ba_size=np.full(n_bounds,3,dtype=np.int32)
             self.layer_count=3
@@ -199,14 +204,14 @@ class Abstract:
     def do_abstract_all(self,ba_threshold=-1):
         """Finds all layers of abstraction."""
         
-        if isinstance(self.threshold_h,int):
-            if ba_threshold==-1:
+        if ba_threshold==-1:
+            if self.threshold_resolution==-1:
                 print("Invalid threshold.")
                 return
             else:
-                threshold_d=cuda.to_device(np.full(self.n_bounds,ba_threshold,dtype=np.float64))
+                threshold_d=cuda.to_device(self.max_dist_h*self.threshold_resolution)
         else:
-            threshold_d=cuda.to_device(self.threshold_h)
+            threshold_d=cuda.to_device(np.full(self.n_bounds,ba_threshold,dtype=np.float64))
             
         bound_abstract_d=cuda.to_device(self.bound_abstract_h)
         shape_d=cuda.to_device(self.shape_h)
@@ -247,10 +252,13 @@ class Abstract:
                 ba_change_d=cuda.to_device(ba_change)
                 ba_sign=np.zeros([len(nz_ba)],dtype=np.int32)
                 ba_sign_d=cuda.to_device(ba_sign)
-                find_change[math.ceil(len(nz_ba)/32),32](ba_size_d,ba_size_cum_d,nz_ba_d,self.bound_data_ordered_d,shape_d,ba_change_d,ba_sign_d)
+                ba_dist=np.zeros([len(nz_ba)],dtype=np.float64)
+                ba_dist_d=cuda.to_device(ba_dist)
+                find_change[math.ceil(len(nz_ba)/32),32](ba_size_d,ba_size_cum_d,nz_ba_d,self.bound_data_ordered_d,shape_d,self.max_dist_d,ba_change_d,ba_sign_d,ba_dist_d)
                 cuda.synchronize()
-                ba_change_h=ba_change_d.copy_to_host()
-                ba_sign_h=ba_sign_d.copy_to_host()
+                self.ba_change_h=ba_change_d.copy_to_host()
+                self.ba_sign_h=ba_sign_d.copy_to_host()
+                self.ba_dist_h=ba_dist_d.copy_to_host()
                 print("count=",self.layer_count,ba_size_cum_[-1])
                 print("abstraction complete.")
                 break
@@ -259,19 +267,19 @@ class Abstract:
                 self.layer_count+=1
         self.ba_size=ba_size
         self.nz_ba=nz_ba
-        self.ba_sign_h=ba_sign_h
         self.bound_abstract_h=bound_abstract_h
         
     def do_abstract_one(self,ba_threshold=-1):
         """Finds one layer of abstraction."""        
-        if isinstance(self.threshold_h,int):
-            if ba_threshold==-1:
+
+        if ba_threshold==-1:
+            if self.threshold_resolution==-1:
                 print("Invalid threshold.")
                 return
             else:
-                threshold_d=cuda.to_device(np.full(self.n_bounds,ba_threshold,dtype=np.float64))
+                threshold_d=cuda.to_device(self.max_dist_h*self.threshold_resolution)
         else:
-            threshold_d=cuda.to_device(self.threshold_h)
+            threshold_d=cuda.to_device(np.full(self.n_bounds,ba_threshold,dtype=np.float64))
             
         is_final=False
         bound_abstract_d=cuda.to_device(self.bound_abstract_h)
@@ -316,17 +324,19 @@ class Abstract:
             ba_change_d=cuda.to_device(ba_change)
             ba_sign=np.zeros([len(nz_ba)],dtype=np.int32)
             ba_sign_d=cuda.to_device(ba_sign)
-            find_change[math.ceil(len(nz_ba)/32),32](ba_size_d,ba_size_cum_d,nz_ba_d,self.bound_data_ordered_d,shape_d,ba_change_d,ba_sign_d)
+            ba_dist=np.zeros([len(nz_ba)],dtype=np.float64)
+            ba_dist_d=cuda.to_device(ba_dist)
+            find_change[math.ceil(len(nz_ba)/32),32](ba_size_d,ba_size_cum_d,nz_ba_d,self.bound_data_ordered_d,shape_d,self.max_dist_d,ba_change_d,ba_sign_d,ba_dist_d)
             cuda.synchronize()
-            ba_change_h=ba_change_d.copy_to_host()
             ba_sign_h=ba_sign_d.copy_to_host()
-            #print("count=",self.layer_count,ba_size_cum_[-1])
-        
+            self.ba_change_h=ba_change_d.copy_to_host()
+            self.ba_sign_h=ba_sign_d.copy_to_host()
+            self.ba_dist_h=ba_dist_d.copy_to_host()
+            #print("count=",self.layer_count,ba_size_cum_[-1])        
             ba_size_cum_old=ba_size_cum_[-1]
             break
         self.ba_size=ba_size
         self.nz_ba=nz_ba
-        self.ba_sign_h=ba_sign_h
         self.bound_abstract_h=bound_abstract_h
         return is_final
         
@@ -361,3 +371,10 @@ class Abstract:
     def get_abstract_size(self):
         """Returns the number of abstract pixels for each boundary."""
         return self.ba_size
+    
+    def get_change(self):
+        return self.ba_change_h
+    
+    def get_dist(self):
+        return self.ba_dist_h
+        
