@@ -104,6 +104,11 @@ Optional arguments,<br>
 (Note: Make sure that the dimensions of the input image (camera or file) is greater than `--output_resolution`).
 The output is written to 'output_text.png'.
 
+## 7. Abstract motion
+This is a demo of obtaining abstract motion data `[[angle1,distance1],[angle2,distance2],...]` from boundaries.<br>
+Usage:<br>```python3 pyrebel_main_motion.py --input images/shapes/rectangle.png```<br><br>
+
+
 # Docs <a href="https://github.com/ps-nithin/pyrebel/blob/main/docs/DOCS.md">here</a>
 # Read more <a href="https://github.com/ps-nithin/pyrebel/blob/main/docs/intro-r2.pdf">here</a>
 # Let the data shine!
