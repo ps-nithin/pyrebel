@@ -272,26 +272,20 @@ def learn_recognize(img_array,learn,sign_name=""):
         #print(blob_indices)
         recognized=l.recognize_sym(blob_indices,top_n,"image",memory=5)
         print("symbols found=")
-        if recognized==None or len(recognized)==0:
-            return
-        for i in recognized[0]:
-            print(i)
+        print(recognized[0])
         print(recognized[1])
         print("recognize time=",time.time()-rt)
         draw_image=Image.fromarray(img_array).convert('RGB')
         draw = ImageDraw.Draw(draw_image)
         text_color=(255,0,0)
         font=ImageFont.load_default(size=15)
-        for i,blob_i in enumerate(blob_indices):
-            if len(list(itertools.chain.from_iterable(recognized[0][i])))==0:
-                continue
-            pos_i=nz_a[blob_i]
+        for i,sym in recognized[0].items():
+            pos_i=nz_a[i]
             r=int(pos_i/scaled_shape[1]/3)
-            c=int((pos_i%scaled_shape[1])/3)           
-            text=recognized[0][i][0][0]+"("+str(recognized[0][i][0][1])+")"
+            c=int((pos_i%scaled_shape[1])/3)       
+            text=sym[0]+"("+str(sym[1])+","+str(i)+")"
             draw.text((c,r),text,fill=text_color,font=font)
         draw_image.save('output_text.png')
-        #time.sleep(3)
     if learn:
         lt=time.time()
         signs=l.learn_sym(blob_indices,sign_name.split(".")[0],"image")
@@ -301,7 +295,6 @@ def learn_recognize(img_array,learn,sign_name=""):
         l.write_know_base()  
     
     print("Finished learn/recognize in",time.time()-start_time,"seconds at",float(1/(time.time()-start_time)),"fps.")
-
 
 def paint_edges(img_array_rgb,edges,block_threshold,paint_threshold):
     img_array_rgb_d=cuda.to_device(img_array_rgb)

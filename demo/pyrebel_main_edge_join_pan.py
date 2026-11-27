@@ -77,6 +77,14 @@ def join_edges(edges_d,out_image_d,threshold,color):
             return
         for rrr in range(r-threshold,r+threshold+1):
             for ccc in range(c-threshold,c+threshold+1):
+                if rrr<r:
+                    continue
+                if rrr==r and ccc<=c:
+                    continue
+                dr=rrr-r
+                dc=ccc-c
+                if dr*dr+dc*dc>threshold*threshold:
+                    continue
                 if edges_d[rrr][ccc]==color:
                     #if edges_d[rrr-1][ccc]==edges_d[rrr+1][ccc]==color or edges_d[rrr][ccc-1]==edges_d[rrr][ccc+1]==color:
                     #    return
@@ -209,8 +217,8 @@ def process_image(img_array_rgb_orig):
     edges1=edge1.get_edges_both()
     edges_input_d=cuda.to_device(edges1)
 
-    threadsperblock=(32,32)
-    blockspergrid=(math.ceil(img_array.shape[0]/32),math.ceil(img_array.shape[1]/32))
+    threadsperblock=(16,16)
+    blockspergrid=(math.ceil(img_array.shape[0]/16),math.ceil(img_array.shape[1]/16))
     join_count=10
     n=1
     join_threshold=1
@@ -239,17 +247,17 @@ def process_image(img_array_rgb_orig):
     cuda.synchronize()
     edges_single_h=edges_single_d.copy_to_host()
     
-    edges_rgb_d=cuda.to_device(np.full(img_array_rgb_orig.shape,0,dtype=np.uint8))
+    #edges_rgb_d=cuda.to_device(np.full(img_array_rgb_orig.shape,0,dtype=np.uint8))
     #clone_image_rgb[blockspergrid,threadsperblock](img_array_rgb_orig_d,out_image2_d,edges_rgb_d,255)
     #cuda.synchronize()
-    clone_image_rgb[blockspergrid,threadsperblock](img_array_rgb_orig_d,out_image2_d,edges_rgb_d,output_color)
-    cuda.synchronize()
+    #clone_image_rgb[blockspergrid,threadsperblock](img_array_rgb_orig_d,out_image2_d,edges_rgb_d,output_color)
+    #cuda.synchronize()
 
-    edges_rgb_h=edges_rgb_d.copy_to_host()
-    edges_painted=paint_edges(edges_rgb_h,edges_joined,block_threshold,3)
+    #edges_rgb_h=edges_rgb_d.copy_to_host()
+    #edges_painted=paint_edges(edges_rgb_h,edges_joined,block_threshold,3)
     
     # Save the output to disk.
-    Image.fromarray(edges_painted).convert('RGB').save("edges_painted.png")
+    #Image.fromarray(edges_painted).convert('RGB').save("edges_painted.png")
     Image.fromarray(edges_joined).convert('RGB').save("output_joined.png")
     Image.fromarray(edges_single_h).convert('RGB').save("output.png")
     Image.fromarray(edges1).convert('RGB').save("edges.png")
@@ -269,6 +277,7 @@ def process_input():
     if crop_c==1.5:
         crop_c=img_width//2    
     while 1:
+        start_time=time.time()
         crop_width=OUTPUT_RESOLUTION//scale_factor
         if OUTPUT_RESOLUTION>img_width or OUTPUT_RESOLUTION>img_width or crop_width>img_width or crop_width>img_height:
             crop_width=-1
@@ -277,6 +286,7 @@ def process_input():
         print("crop_width=",crop_width)
         img_array_scaled=crop_and_scale_frame(img_array_rgb,scale_factor,crop_width,crop_r,crop_c)
         process_image(img_array_scaled)  
+        print("Finished in",time.time()-start_time,"seconds at",float(1/(time.time()-start_time)),"fps.")
         
 def crop_and_scale_frame(img_array_rgb_orig,scale_factor=1,crop_width=-1,crop_r=-1,crop_c=-1):
     #scale_factor=int(2048/max(img_array_rgb_orig.shape))
@@ -329,7 +339,7 @@ def process_camera_gst():
         ])
         
     # Create pipeline
-    pipeline = Gst.parse_launch(csi_pipeline) # Choose USB or CSI camera pipeline string as required
+    pipeline = Gst.parse_launch(usb_pipeline) # Choose USB or CSI camera pipeline string as required
     appsink = pipeline.get_by_name("sink")
 
     # Start the pipeline
@@ -449,7 +459,7 @@ def on_press(key):
     
     # `T` Uppercase T decreases `edge_threshold`
     if key==keyboard.KeyCode.from_char('T'):
-        if edge_threshold>10:
+        if edge_threshold>5:
             edge_threshold-=5
     print("crop_r",crop_r,"crop_c",crop_c,"scale_factor",scale_factor,"edge_threshold",edge_threshold)
                 

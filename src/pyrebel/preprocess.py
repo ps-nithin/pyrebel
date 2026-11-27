@@ -242,7 +242,7 @@ def get_max_dist(nz_s_cum_d,nz_s_d,bound_data_d,dist_data_d,max_dist_d,max_dist_
         max_dist_d[ci][1]=int(dist_data_d[d_max_i][1])
    
 @cuda.jit
-def get_bound_data_order(nz_a_max_dist,nz_si_cum_d,tmp_img,init_bound_abstract,bound_data_order_d,bound_threshold_d,bound_mark_d,ba_size_d,threshold_in):
+def get_bound_data_order(nz_a_max_dist,nz_si_cum_d,tmp_img,init_bound_abstract,bound_data_order_d,bound_threshold_d,bound_mark_d,ba_size_d,threshold_in,boundbox_d):
     """
     1. Finds the pixels of each boundary / blob in the image in order, starting from the pair of farthest pixels.
     2. Finds the initial abstract pixels.
@@ -271,6 +271,10 @@ def get_bound_data_order(nz_a_max_dist,nz_si_cum_d,tmp_img,init_bound_abstract,b
         bound_mark_d[n]=init_n
         cuda.atomic.add(ba_size_d,init_n,1)
         bound_data_order_d[n]=r*tmp_img.shape[1]+c
+        max_r=y
+        min_r=y
+        max_c=c
+        min_c=c
         last=-1
         if tmp_img[r-1][c]==color:
             r-=1
@@ -296,7 +300,14 @@ def get_bound_data_order(nz_a_max_dist,nz_si_cum_d,tmp_img,init_bound_abstract,b
             bound_data_order_d[n]=r*tmp_img.shape[1]+c
             bound_threshold_d[n]=threshold
             bound_mark_d[n]=init_n
-
+            if r>max_r:
+                max_r=r
+            if r<min_r:
+                min_r=r
+            if c>max_c:
+                max_c=c
+            if c<min_c:
+                min_c=c
             if y2==r and x2==c:
                 init_bound_abstract[n]=n+1
                 cuda.atomic.add(ba_size_d,init_n,1)
@@ -313,7 +324,11 @@ def get_bound_data_order(nz_a_max_dist,nz_si_cum_d,tmp_img,init_bound_abstract,b
             elif tmp_img[r][c-1]==color and last!=3:
                 c-=1
                 last=1
-
+        boundbox_d[ci][0]=min_c
+        boundbox_d[ci][1]=min_r
+        boundbox_d[ci][2]=max_c
+        boundbox_d[ci][3]=max_r
+        
 @cuda.jit
 def increment_by_one(array_d):
     """Increments each item the array by one."""
@@ -344,6 +359,7 @@ class Preprocess:
         self.bound_abstract_h=[]
         self.img_scaled_h=[]
         self.bound_mark_h=[]
+        self.boundbox_h=[]
         
     def preprocess_image(self):
         img_array_d=cuda.to_device(self.img_array)
@@ -447,12 +463,14 @@ class Preprocess:
         bound_threshold_d=cuda.to_device(bound_threshold)
         ba_size=np.zeros([nz_si_cum_[-1]],dtype=np.int32)
         ba_size_d=cuda.to_device(ba_size)
-        get_bound_data_order[math.ceil(len(self.nz_a)/256),256](max_dist_d,nz_si_cum_d,img_boundary_d,bound_abstract_d,bound_data_ordered_d,bound_threshold_d,bound_mark_d,ba_size_d,5)
+        boundbox_d=cuda.to_device(np.zeros([len(self.nz_a),4],dtype=np.int32))
+        get_bound_data_order[math.ceil(len(self.nz_a)/256),256](max_dist_d,nz_si_cum_d,img_boundary_d,bound_abstract_d,bound_data_ordered_d,bound_threshold_d,bound_mark_d,ba_size_d,5,boundbox_d)
         cuda.synchronize()
         self.bound_data_ordered_h=bound_data_ordered_d.copy_to_host()
         self.bound_abstract_h=bound_abstract_d.copy_to_host()
         self.bound_mark_h=bound_mark_d.copy_to_host()    
         self.max_dist_val_h=max_dist_val_d.copy_to_host()
+        self.boundbox_h=boundbox_d.copy_to_host()
         
     def set_bound_size(self,min_size=False,max_size=False):
         """Sets the minimum and maximum threshold of boundary size."""
@@ -488,4 +506,7 @@ class Preprocess:
     def get_init_abstract(self):
         """Returns initial abstract pixels."""
         return self.bound_abstract_h
-    
+
+    def get_boundbox(self):
+        """Returns bounding box."""
+        return self.boundbox_h

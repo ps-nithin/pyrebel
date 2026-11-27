@@ -15,9 +15,93 @@
 
 from pyrebel.getnonzeros import *
 import numpy as np
-from numba import cuda
+from numba import cuda,int64
 import cmath,math
 from math import sqrt
+
+TPB = 128
+
+@cuda.jit
+def find_ba_max_pd_block(nz_ba_d,nz_ba_size_d,bound_data_ordered_d,ba_max_pd_d,scaled_shape):
+    """Finds the maximum perpendicular distance for each abstract segment using block reduction.
+    This is an improved version of "find_ba_max_pd()"."""
+    
+    ci=cuda.blockIdx.x
+    tid=cuda.threadIdx.x
+    n_segments=len(nz_ba_d)-1
+    
+    if ci>=n_segments:
+        return
+
+    start=nz_ba_d[ci]
+    end=nz_ba_d[ci+1]
+
+    # Preserve the original behavior for short segments.
+    if end<=start+1:
+        return
+
+    width=scaled_shape[1]
+
+    # Load endpoints.
+    a=bound_data_ordered_d[start-1]
+    b=bound_data_ordered_d[end-1]
+    a0=a//width
+    a1=a%width
+    b0=b//width
+    b1=b%width
+    dx=a1-b1
+    dy=a0-b0
+
+    # Shared memory for block reduction.
+    shared_max=cuda.shared.array(TPB,dtype=int64)
+    shared_idx=cuda.shared.array(TPB,dtype=int64)
+
+    # Each thread calculates its local maximum.
+    local_max=-1
+    local_idx=9223372036854775807
+
+    n=start+tid
+    while n<end:
+        c=bound_data_ordered_d[n-1]
+        c0=c//width
+        c1=c%width
+        numerator=abs(dx*(a0-c0)-dy*(a1-c1))
+
+        # Maximum numerator, breaking ties by smallest index.
+        if (numerator>local_max or (numerator==local_max and n<local_idx)):
+            local_max=numerator
+            local_idx=n
+        n+=TPB
+        
+    # Write local maxima to shared memory.
+    shared_max[tid]=local_max
+    shared_idx[tid]=local_idx
+
+    cuda.syncthreads()
+
+    # Parallel reduction.
+    offset=TPB//2
+    while offset>0:
+
+        if tid<offset:
+            other_max=shared_max[tid+offset]
+            other_idx=shared_idx[tid+offset]
+            current_max=shared_max[tid]
+            current_idx=shared_idx[tid]
+            if (other_max>current_max or (other_max==current_max and other_idx<current_idx)):
+                shared_max[tid]=other_max
+                shared_idx[tid]=other_idx
+        cuda.syncthreads()
+
+        offset//=2
+
+    # Thread zero writes the final result.
+    if tid==0:
+        max_num=shared_max[0]
+        max_idx=shared_idx[0]
+        denominator=math.sqrt(float(dx*dx+dy*dy))
+        ba_max_pd_d[ci,0]=(float(max_num)/denominator)
+        ba_max_pd_d[ci,1]=max_idx
 
 @cuda.jit
 def find_ba_max_pd(nz_ba_d,nz_ba_size_d,bound_data_ordered_d,ba_max_pd_d,scaled_shape):
@@ -35,6 +119,9 @@ def find_ba_max_pd(nz_ba_d,nz_ba_size_d,bound_data_ordered_d,ba_max_pd_d,scaled_
         b1=b%scaled_shape[1]
         #threshold=bound_threshold_d[nz_ba_d[ci]]
         #threshold=cmath.sqrt(float(pow(b0-a0,2)+pow(b1-a1,2))).real/8
+        dx=a1-b1
+        dy=a0-b0
+        denominator=math.sqrt(dx*dx+dy*dy)
         n=nz_ba_d[ci]
         i=0
         pd_max=0.0
@@ -45,8 +132,8 @@ def find_ba_max_pd(nz_ba_d,nz_ba_size_d,bound_data_ordered_d,ba_max_pd_d,scaled_
             c=bound_data_ordered_d[n-1]
             c0=int(c/scaled_shape[1])
             c1=c%scaled_shape[1]
-            pd=abs((a1-b1)*(a0-c0)-(a0-b0)*(a1-c1))/cmath.sqrt(pow(a1-b1,2)+pow(a0-b0,2)).real
-
+            #pd=abs((a1-b1)*(a0-c0)-(a0-b0)*(a1-c1))/cmath.sqrt(pow(a1-b1,2)+pow(a0-b0,2)).real
+            pd = abs(dx*(a0-c0)-dy*(a1-c1))/denominator
             if pd>pd_max:
                 pd_max=pd
                 pd_max_i=n
@@ -79,7 +166,7 @@ def find_next_ba(ba_max_pd_d,nz_ba_size_d,nz_ba_size_cum_d,bound_abstract_d,thre
                 break
             s+=1
             n+=1
-        cuda.syncthreads()
+        #cuda.syncthreads()
         if d_max>threshold_d[ci]:
             bound_abstract_d[d_max_i-1]=d_max_i
             nz_ba_size_d[ci]+=1
@@ -106,8 +193,9 @@ def find_next_ba_all(ba_max_pd_d,nz_ba_size_d,nz_ba_size_cum_d,bound_abstract_d,
                 break
             s+=1
             n+=1
-        cuda.syncthreads()
-        cuda.atomic.add(nz_ba_size_d,ci,ba_added)
+        #cuda.syncthreads()
+        #cuda.atomic.add(nz_ba_size_d,ci,ba_added)
+        nz_ba_size_d[ci]+=ba_added
         #if d_max>ba_threshold:
         #    bound_abstract_d[d_max_i]=d_max_i
         #    nz_ba_size_d[ci]+=1
@@ -130,15 +218,18 @@ def find_change(nz_ba_size_d,nz_ba_size_cum_d,nz_ba_d,bound_data_ordered_d,scale
         c0=int(c/scaled_shape[1])
         c1=c%scaled_shape[1]
             
-        angle_pre=math.atan2(np.float64(a1-b1),np.float64(a0-b0))*180/math.pi
-        angle_cur=math.atan2(np.float64(b1-c1),np.float64(b0-c0))*180/math.pi
+        angle_pre=math.atan2(a1-b1,a0-b0)*180/math.pi
+        angle_cur=math.atan2(b1-c1,b0-c0)*180/math.pi
         diff=angle_diff(angle_pre,angle_cur)
         ba_change_d[n]=diff
         if diff<0:
             ba_sign_d[n]=-1
         elif diff>0:
             ba_sign_d[n]=1
-        ba_dist_d[n]=sqrt(float(pow(b0-c0,2)+pow(b1-c1,2)))/max_dist_d[ci]
+        dx=b0-c0
+        dy=b1-c1        
+        #ba_dist_d[n]=sqrt(float(pow(b0-c0,2)+pow(b1-c1,2)))/max_dist_d[ci]
+        ba_dist_d[n]=math.sqrt(dx*dx+dy*dy)/max_dist_d[ci]
         n=nz_ba_size_cum_d[ci]+1
         s=0
         while 1:
@@ -154,15 +245,18 @@ def find_change(nz_ba_size_d,nz_ba_size_cum_d,nz_ba_d,bound_data_ordered_d,scale
             c0=int(c/scaled_shape[1])
             c1=c%scaled_shape[1]
             
-            angle_pre=math.atan2(np.float64(a1-b1),np.float64(a0-b0))*180/math.pi
-            angle_cur=math.atan2(np.float64(b1-c1),np.float64(b0-c0))*180/math.pi
+            angle_pre=math.atan2(a1-b1,a0-b0)*180/math.pi
+            angle_cur=math.atan2(b1-c1,b0-c0)*180/math.pi
             diff=angle_diff(angle_pre,angle_cur)
             ba_change_d[n+s]=diff
             if diff<0:
                 ba_sign_d[n+s]=-1
             elif diff>0:
                 ba_sign_d[n+s]=1
-            ba_dist_d[n+s]=sqrt(float(pow(b0-c0,2)+pow(b1-c1,2)))/max_dist_d[ci]
+            dx=b0-c0
+            dy=b1-c1
+            #ba_dist_d[n+s]=sqrt(float(pow(b0-c0,2)+pow(b1-c1,2)))/max_dist_d[ci]
+            ba_dist_d[n+s]=math.sqrt(dx*dx+dy*dy)/max_dist_d[ci]
             s+=1
 
 @cuda.jit(device=True)
@@ -198,7 +292,8 @@ class Abstract:
             self.ba_size=np.full(n_bounds,2,dtype=np.int32)
             self.layer_count=2
  
-        self.nz_ba=get_non_zeros(bound_abstract_h)
+        #self.nz_ba=get_non_zeros(bound_abstract_h)
+        self.nz_ba=bound_abstract_h[bound_abstract_h!=0]
         self.ba_sign_h=np.zeros([len(self.nz_ba)],dtype=np.int32)
         
     def do_abstract_all(self,ba_threshold=-1):
@@ -215,7 +310,8 @@ class Abstract:
             
         bound_abstract_d=cuda.to_device(self.bound_abstract_h)
         shape_d=cuda.to_device(self.shape_h)
-        nz_ba=get_non_zeros(self.bound_abstract_h)
+        #nz_ba=get_non_zeros(self.bound_abstract_h)
+        nz_ba=self.bound_abstract_h[self.bound_abstract_h!=0]
         nz_ba_d=cuda.to_device(nz_ba)
 
             
@@ -228,15 +324,18 @@ class Abstract:
         ba_max_pd_d=cuda.to_device(ba_max_pd)
         ba_size_cum_old=ba_size_cum_[-1]
 
-        while 1:
-            find_ba_max_pd[math.ceil(len(nz_ba)/32),32](nz_ba_d,ba_size_d,self.bound_data_ordered_d,ba_max_pd_d,shape_d)
+        while 1:            
+            #find_ba_max_pd[math.ceil(len(nz_ba)/32),32](nz_ba_d,ba_size_d,self.bound_data_ordered_d,ba_max_pd_d,shape_d)
+            n_segments=len(nz_ba_d)-1
+            find_ba_max_pd_block[n_segments,TPB](nz_ba_d,ba_size_d,self.bound_data_ordered_d,ba_max_pd_d,shape_d)            
             cuda.synchronize()
             find_next_ba_all[math.ceil(len(self.ba_size)/32),32](ba_max_pd_d,ba_size_d,ba_size_cum_d,bound_abstract_d,threshold_d)
-            cuda.synchronize()
+            #cuda.synchronize()
 
 
             bound_abstract_h=bound_abstract_d.copy_to_host()
-            nz_ba=get_non_zeros(bound_abstract_h)
+            #nz_ba=get_non_zeros(bound_abstract_h)
+            nz_ba=bound_abstract_h[bound_abstract_h!=0]
             nz_ba_d=cuda.to_device(nz_ba)
         
             ba_max_pd=np.zeros([len(nz_ba),2],np.float64)
@@ -284,7 +383,8 @@ class Abstract:
         is_final=False
         bound_abstract_d=cuda.to_device(self.bound_abstract_h)
         shape_d=cuda.to_device(self.shape_h)
-        nz_ba=get_non_zeros(self.bound_abstract_h)
+        #nz_ba=get_non_zeros(self.bound_abstract_h)
+        nz_ba=self.bound_abstract_h[self.bound_abstract_h!=0]
         nz_ba_d=cuda.to_device(nz_ba)
             
         ba_size_d=cuda.to_device(self.ba_size)
@@ -298,13 +398,16 @@ class Abstract:
         pd=np.zeros(1,dtype=np.float32)
         pd_d=cuda.to_device(pd)
         while 1:
-            find_ba_max_pd[math.ceil(len(nz_ba)/32),32](nz_ba_d,ba_size_d,self.bound_data_ordered_d,ba_max_pd_d,shape_d)
+            #find_ba_max_pd[math.ceil(len(nz_ba)/32),32](nz_ba_d,ba_size_d,self.bound_data_ordered_d,ba_max_pd_d,shape_d)
+            n_segments=len(nz_ba_d)-1
+            find_ba_max_pd_block[n_segments,TPB](nz_ba_d,ba_size_d,self.bound_data_ordered_d,ba_max_pd_d,shape_d)
             cuda.synchronize()
             find_next_ba[math.ceil(len(self.ba_size)/32),32](ba_max_pd_d,ba_size_d,ba_size_cum_d,bound_abstract_d,threshold_d,pd_d)
-            cuda.synchronize()
+            #cuda.synchronize()
 
             bound_abstract_h=bound_abstract_d.copy_to_host()
-            nz_ba=get_non_zeros(bound_abstract_h)
+            #nz_ba=get_non_zeros(bound_abstract_h)
+            nz_ba=bound_abstract_h[bound_abstract_h!=0]
             nz_ba_d=cuda.to_device(nz_ba)
         
             ba_max_pd=np.zeros([len(nz_ba),2],np.float64)
@@ -353,7 +456,8 @@ class Abstract:
             self.ba_size=np.full(self.n_bounds,2,dtype=np.int32)
             self.layer_count=2
         self.bound_abstract_h=self.init_bound_abstract_h
-        self.nz_ba=get_non_zeros(self.init_bound_abstract_h)
+        #self.nz_ba=get_non_zeros(self.init_bound_abstract_h)
+        self.nz_ba=self.init_bound_abstract_h[self.init_bound_abstract_h!=0]
         self.ba_sign_h=np.zeros([len(self.nz_ba)],dtype=np.int32)
         
     def get_abstract(self):

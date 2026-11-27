@@ -76,6 +76,14 @@ def join_edges(edges_d,out_image_d,threshold,color):
             return
         for rrr in range(r-threshold,r+threshold+1):
             for ccc in range(c-threshold,c+threshold+1):
+                if rrr<r:
+                    continue
+                if rrr==r and ccc<=c:
+                    continue
+                dr=rrr-r
+                dc=ccc-c
+                if dr*dr+dc*dc>threshold*threshold:
+                    continue
                 if edges_d[rrr][ccc]==color:
                     #if edges_d[rrr-1][ccc]==edges_d[rrr+1][ccc]==color or edges_d[rrr][ccc-1]==edges_d[rrr][ccc+1]==color:
                     #    return
@@ -178,8 +186,8 @@ def process_image(img_array_rgb_orig):
     edges1=edge1.get_edges_both()
     edges_input_d=cuda.to_device(edges1)
 
-    threadsperblock=(32,32)
-    blockspergrid=(math.ceil(img_array.shape[0]/32),math.ceil(img_array.shape[1]/32))
+    threadsperblock=(16,16)
+    blockspergrid=(math.ceil(img_array.shape[0]/16),math.ceil(img_array.shape[1]/16))
     join_count=10
     n=1
     join_threshold=1
@@ -207,17 +215,17 @@ def process_image(img_array_rgb_orig):
     cuda.synchronize()
     edges_single_h=edges_single_d.copy_to_host()
     
-    edges_rgb_d=cuda.to_device(np.full(img_array_rgb_orig.shape,0,dtype=np.uint8))
+    #edges_rgb_d=cuda.to_device(np.full(img_array_rgb_orig.shape,0,dtype=np.uint8))
     #clone_image_rgb[blockspergrid,threadsperblock](img_array_rgb_orig_d,out_image2_d,edges_rgb_d,255)
     #cuda.synchronize()
-    clone_image_rgb[blockspergrid,threadsperblock](img_array_rgb_orig_d,out_image2_d,edges_rgb_d,100)
-    cuda.synchronize()
+    #clone_image_rgb[blockspergrid,threadsperblock](img_array_rgb_orig_d,out_image2_d,edges_rgb_d,100)
+    #cuda.synchronize()
 
-    edges_rgb_h=edges_rgb_d.copy_to_host()
-    edges_painted=paint_edges(edges_rgb_h,edges_joined,block_threshold,3)
+    #edges_rgb_h=edges_rgb_d.copy_to_host()
+    #edges_painted=paint_edges(edges_rgb_h,edges_joined,block_threshold,3)
         
     # Save the output to disk.    
-    Image.fromarray(edges_painted).convert('RGB').save("edges_painted.png")
+    #Image.fromarray(edges_painted).convert('RGB').save("edges_painted.png")
     Image.fromarray(edges_joined).convert('RGB').save("output_joined.png")
     Image.fromarray(edges_single_h).convert('RGB').save("output.png")
     Image.fromarray(edges1).convert('RGB').save("edges.png")
