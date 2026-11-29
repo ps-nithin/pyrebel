@@ -4,11 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pyrebel"
-version = "1.2.10"
+version = "1.2.11"
 dependencies = [
   "numpy",
   "numba",
-  "Pillow",
+  "pillow",
 ]
 requires-python = ">=3.8"
 authors = [

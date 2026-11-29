@@ -523,12 +523,18 @@ class Learn:
                 signs=self.nz_ba_sign_array2_str_signs[self.count_cum[blobs_indices[blob_i]]:self.count_cum[blobs_indices[blob_i]]+self.count_h[blobs_indices[blob_i]]]
                 signs.remove("")
                 total_signs=len(set(map(len,signs)))
+                per_sign_count={}
                 for cur_sign in signs:
                     if cur_sign in self.know_base:
                         if channel in self.know_base[cur_sign]:
                             if "concrete" in self.know_base[cur_sign][channel]:                                
                                 if found_layer_con[len(cur_sign)-1]==0:
                                     symbol_recognized=self.know_base[cur_sign][channel]["concrete"].keys()
+                                    for s in symbol_recognized:
+                                        if s in per_sign_count:
+                                            per_sign_count[s]+=1
+                                        else:
+                                            per_sign_count[s]=1
                                     recognized_concrete+=symbol_recognized
                                     found_layer_con[len(cur_sign)-1]+=1
                             if "abstract" in self.know_base[cur_sign][channel]:                            
@@ -548,7 +554,7 @@ class Learn:
                         if r[1]!=most_count:
                             break
                         total_signs_kb=len(set(map(len,self.know_base[r[0]]['signs'])))
-                        weight_diff=round(int(np.sum(found_layer_con))/((total_signs+total_signs_kb)/2)*100,2)
+                        weight_diff=round(per_sign_count[r[0]]/((total_signs+total_signs_kb)/2)*100,2)
                         if weight_diff>weight_diff_max:
                             weight_diff_max=weight_diff
                             most_sym=r[0]                    

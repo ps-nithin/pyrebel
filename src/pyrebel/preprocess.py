@@ -13,14 +13,15 @@
 # If not, see <https://www.gnu.org/licenses/>.
 #
 
-from numba import cuda
+from numba import cuda,float64,int32,int64
 import math
 import numpy as np
 from math import sqrt
 import os
 os.environ['NUMBA_CUDA_LOW_OCCUPANCY_WARNINGS']="0"
-from pyrebel.getnonzeros import *
+from pyrebel.getnonzeros import * 
 
+TPB=32
 
 @cuda.jit
 def fence_image(img_array,img_fenced_d):
@@ -123,7 +124,7 @@ def get_bound_cuda2(tmp_img,bound_len_low,bound_len_high,seed_map_d,bound_info):
         #cuda.atomic.max(bound_max_d[min_i],0,d_tmp_max)
 
 @cuda.jit
-def get_bound_data_init(nz_a,nz_s,tmp_img,bound_data_d):
+def get_bound_data_init(nz_a,nz_s_cum,tmp_img,bound_data_d,bound_mark_init_d):
     """Finds the pixels of each boundary / blob in the image in order, starting from the seed pixel."""
     
     ci=cuda.grid(1)
@@ -134,8 +135,9 @@ def get_bound_data_init(nz_a,nz_s,tmp_img,bound_data_d):
         r=y
         c=x
         color=tmp_img[r][c]
-        n=nz_s[ci]
+        n=nz_s_cum[ci]
         bound_data_d[n]=r*tmp_img.shape[1]+c
+        bound_mark_init_d[n]=ci
         last=-1
         if tmp_img[r-1][c]==color:
             r-=1
@@ -154,7 +156,7 @@ def get_bound_data_init(nz_a,nz_s,tmp_img,bound_data_d):
                 break
             n+=1
             bound_data_d[n]=r*tmp_img.shape[1]+c
-
+            bound_mark_init_d[n]=ci
             if tmp_img[r-1][c]==color and last!=0:
                 r-=1
                 last=2
@@ -167,6 +169,100 @@ def get_bound_data_init(nz_a,nz_s,tmp_img,bound_data_d):
             elif tmp_img[r][c-1]==color and last!=3:
                 c-=1
                 last=1
+        
+@cuda.jit
+def get_dist_data_init_block(nz_s_d,nz_s_cum_d,bound_data_d,bound_mark_init_d,shape_d,dist_data_d):
+    """Finds the maximum distance of each pixel in the boundary to any other pixel in the boundary.
+    This is an improved version of get_dist_data_init() using block reduction."""
+    
+    ci=cuda.blockIdx.x
+    tid=cuda.threadIdx.x
+
+    # Shared memory for reduction
+    shared_dist=cuda.shared.array(TPB,dtype=float64)
+    shared_idx=cuda.shared.array(TPB,dtype=int32)
+
+    if ci>=len(bound_data_d):
+        return
+
+    # Segment information
+    mark=bound_mark_init_d[ci]
+
+    start=nz_s_cum_d[mark]
+    count=nz_s_d[mark]
+
+    # Reference point
+    index=bound_data_d[ci]
+
+    width=shape_d[1]
+
+    y=index//width
+    x=index%width
+
+    # -----------------------------------------
+    # 1. Parallel distance calculation
+    # -----------------------------------------
+
+    max_dist=float64(-1.0)
+    max_idx=int32(-1)
+
+    i=tid
+
+    while i<count:
+        index2=bound_data_d[start+i]
+        r=index2//width
+        c=index2%width
+        dy=r-y
+        dx=c-x
+
+        # Squared Euclidean distance
+        d=float64(dy*dy+dx*dx)
+
+        if d>max_dist:
+            max_dist=d
+            max_idx=index2
+        elif d==max_dist and index2<max_idx:
+            max_idx=index2
+
+        i+=TPB
+
+    # Store thread-local maximum
+    shared_dist[tid]=max_dist
+    shared_idx[tid]=max_idx
+
+    cuda.syncthreads()
+
+    # -----------------------------------------
+    # 2. Shared-memory block reduction
+    # -----------------------------------------
+
+    stride=TPB//2
+
+    while stride>0:
+        if tid<stride:
+            d1=shared_dist[tid]
+            d2=shared_dist[tid+stride]
+            if d2>d1:
+                shared_dist[tid]=d2
+                shared_idx[tid]=shared_idx[tid+stride]
+            elif d1==d2:
+                idx1=shared_idx[tid]
+                idx2=shared_idx[tid+stride]
+
+                # Deterministic tie-breaking
+                if idx1==-1 or (idx2!=-1 and idx2<idx1):
+                    shared_idx[tid]=idx2
+
+        cuda.syncthreads()
+        stride//=2
+
+    # -----------------------------------------
+    # 3. Write final result
+    # -----------------------------------------
+
+    if tid==0:
+        dist_data_d[ci, 0]=math.sqrt(shared_dist[0])
+        dist_data_d[ci, 1]=shared_idx[0]
 
 @cuda.jit
 def get_dist_data_init(bound_data_d,tmp_img,dist_data_d):
@@ -218,7 +314,7 @@ def get_dist_data_init(bound_data_d,tmp_img,dist_data_d):
                 last=1
         dist_data_d[ci][0]=d_max
         dist_data_d[ci][1]=max_r*tmp_img.shape[1]+max_c
-        
+
 @cuda.jit
 def get_max_dist(nz_s_cum_d,nz_s_d,bound_data_d,dist_data_d,max_dist_d,max_dist_val_d):
     """Finds a pair of pixels which are farthest to each other in a boundary."""
@@ -399,42 +495,17 @@ class Preprocess:
         binfo=bound_info_d.copy_to_host()
         a=binfo.transpose()[0]
         s=binfo.transpose()[1]
-        self.nz_a=get_non_zeros(a)
-        self.nz_s=get_non_zeros(s)
-
+        #self.nz_a=get_non_zeros(a)
+        self.nz_a=a[a!=0]
+        #self.nz_s=get_non_zeros(s)
+        self.nz_s=s[s!=0]
         
-        #print("len(nz_s)=",len(self.nz_s))
-        #nz=np.column_stack((nz_a,nz_s))
-        #nz_sort=nz[nz[:,1].argsort()]
         nz_s_cum_=np.cumsum(self.nz_s)
         nz_s_cum=np.delete(np.insert(nz_s_cum_,0,0),-1)
         nz_s_cum_d=cuda.to_device(nz_s_cum)
         nz_a_d=cuda.to_device(self.nz_a)
         nz_s_d=cuda.to_device(self.nz_s)
-
-        """
-        binfo_sort=np.argsort(nz_a)
-        binfo_map=binfo_sort[np.searchsorted(nz_a,a,sorter=binfo_sort)]
-        binfo_map_d=cuda.to_device(binfo_map)
- 
-        max_i=np.argmax(nz_s)
-        width=nz_s[max_i]
-        neighbor_data=np.zeros([len(nz_a),width],dtype=np.int32)
-        neighbor_data_d=cuda.to_device(neighbor_data)
- 
-        get_neighbor_data_init2[blockspergrid,threadsperblock](img_boundary_d,binfo_map_d,seed_map_d,30,neighbor_data_d)
-        cuda.synchronize()
-        neighbor_data_h=neighbor_data_d.copy_to_host()
-        
-        out_image=np.zeros(scaled_shape,dtype=np.int32)
-        out_image_d=cuda.to_device(out_image)
- 
-        
-        img_boundary_h=img_boundary_d.copy_to_host()       
-        draw_pixels_cuda(neighbor_data_d[3],255,img_boundary_d)
-        # neighbor end
-        """
-        
+    
         nz_si_d=cuda.to_device(self.nz_s)
         increment_by_one[len(self.nz_s),1](nz_si_d)
         nz_si=nz_si_d.copy_to_host()
@@ -443,13 +514,15 @@ class Preprocess:
         nz_si_cum_d=cuda.to_device(nz_si_cum)
 
         bound_data_d=cuda.device_array([nz_s_cum_[-1]],dtype=np.int32)
-        get_bound_data_init[math.ceil(len(self.nz_a)/256),256](nz_a_d,nz_s_cum_d,img_boundary_d,bound_data_d)
+        bound_mark_init_d=cuda.device_array([nz_s_cum_[-1]],dtype=np.int32)
+        get_bound_data_init[math.ceil(len(self.nz_a)/256),256](nz_a_d,nz_s_cum_d,img_boundary_d,bound_data_d,bound_mark_init_d)
         cuda.synchronize()
 
         dist_data_d=cuda.device_array([nz_s_cum_[-1],2],dtype=np.float64)
-        get_dist_data_init[math.ceil(nz_s_cum_[-1]/256),256](bound_data_d,img_boundary_d,dist_data_d)
+        blocks_per_grid = len(bound_data_d)
+        get_dist_data_init_block[blocks_per_grid,TPB](nz_s_d,nz_s_cum_d,bound_data_d,bound_mark_init_d,scaled_shape_d,dist_data_d)
         cuda.synchronize()
-        
+
         max_dist_val_d=cuda.to_device(np.zeros(len(self.nz_s),dtype=np.float64))      
         max_dist_d=cuda.device_array([len(self.nz_s),2],dtype=np.int32)
         get_max_dist[math.ceil(len(self.nz_s)/1),1](nz_s_cum_d,nz_s_d,bound_data_d,dist_data_d,max_dist_d,max_dist_val_d)
