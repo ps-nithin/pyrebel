@@ -19,7 +19,7 @@ from numba import cuda,int64
 import cmath,math
 from math import sqrt
 
-TPB = 128
+TPB=128
 
 @cuda.jit
 def find_ba_max_pd_block(nz_ba_d,nz_ba_size_d,bound_data_ordered_d,ba_max_pd_d,scaled_shape):

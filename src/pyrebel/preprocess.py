@@ -21,7 +21,7 @@ import os
 os.environ['NUMBA_CUDA_LOW_OCCUPANCY_WARNINGS']="0"
 from pyrebel.getnonzeros import * 
 
-TPB=32
+TPB=128
 
 @cuda.jit
 def fence_image(img_array,img_fenced_d):
@@ -75,7 +75,9 @@ def read_bound_cuda(img,img_boundary_d):
 def get_bound_cuda2(tmp_img,bound_len_low,bound_len_high,seed_map_d,bound_info):
     """Finds the seed pixel (the top-left pixel / pixel with lowest index in a boundary / blob) for each boundary / blob in the image."""
     
-    r,c=cuda.grid(2)
+    ri,ci=cuda.grid(2)
+    r=ri*3
+    c=ci*3
     # last=0,1,2,3 for n,e,s,w respectively
     if r>0 and r<tmp_img.shape[0]-1 and r%3==0 and c>0 and c<tmp_img.shape[1]-1 and c%3==0 and tmp_img[r][c]!=500 and tmp_img[r][c-1]!=tmp_img[r][c+1] and tmp_img[r-1][c]!=tmp_img[r+1][c]:
         y=r
@@ -169,7 +171,7 @@ def get_bound_data_init(nz_a,nz_s_cum,tmp_img,bound_data_d,bound_mark_init_d):
             elif tmp_img[r][c-1]==color and last!=3:
                 c-=1
                 last=1
-        
+
 @cuda.jit
 def get_dist_data_init_block(nz_s_d,nz_s_cum_d,bound_data_d,bound_mark_init_d,shape_d,dist_data_d):
     """Finds the maximum distance of each pixel in the boundary to any other pixel in the boundary.
@@ -179,7 +181,7 @@ def get_dist_data_init_block(nz_s_d,nz_s_cum_d,bound_data_d,bound_mark_init_d,sh
     tid=cuda.threadIdx.x
 
     # Shared memory for reduction
-    shared_dist=cuda.shared.array(TPB,dtype=float64)
+    shared_dist=cuda.shared.array(TPB,dtype=int64)
     shared_idx=cuda.shared.array(TPB,dtype=int32)
 
     if ci>=len(bound_data_d):
@@ -203,7 +205,7 @@ def get_dist_data_init_block(nz_s_d,nz_s_cum_d,bound_data_d,bound_mark_init_d,sh
     # 1. Parallel distance calculation
     # -----------------------------------------
 
-    max_dist=float64(-1.0)
+    max_dist=int64(-1.0)
     max_idx=int32(-1)
 
     i=tid
@@ -212,11 +214,12 @@ def get_dist_data_init_block(nz_s_d,nz_s_cum_d,bound_data_d,bound_mark_init_d,sh
         index2=bound_data_d[start+i]
         r=index2//width
         c=index2%width
-        dy=r-y
-        dx=c-x
+        
+        dy=int64(r)-int64(y)
+        dx=int64(c)-int64(x)
 
         # Squared Euclidean distance
-        d=float64(dy*dy+dx*dx)
+        d= dy*dy+dx*dx
 
         if d>max_dist:
             max_dist=d
@@ -261,7 +264,7 @@ def get_dist_data_init_block(nz_s_d,nz_s_cum_d,bound_data_d,bound_mark_init_d,sh
     # -----------------------------------------
 
     if tid==0:
-        dist_data_d[ci, 0]=math.sqrt(shared_dist[0])
+        dist_data_d[ci, 0]=math.sqrt(float(shared_dist[0]))
         dist_data_d[ci, 1]=shared_idx[0]
 
 @cuda.jit
@@ -486,8 +489,8 @@ class Preprocess:
         seed_map=np.zeros(scaled_shape[0]*scaled_shape[1],dtype=np.int32)
         seed_map_d=cuda.to_device(seed_map)
         threadsperblock=(16,16)
-        blockspergrid_x=math.ceil(scaled_shape[0]/threadsperblock[0])
-        blockspergrid_y=math.ceil(scaled_shape[1]/threadsperblock[1])
+        blockspergrid_x=math.ceil(self.img_array.shape[0]/threadsperblock[0])
+        blockspergrid_y=math.ceil(self.img_array.shape[1]/threadsperblock[1])
         blockspergrid=(blockspergrid_x,blockspergrid_y)
         get_bound_cuda2[blockspergrid,threadsperblock](img_boundary_d,self.bound_len_low,self.bound_len_high,seed_map_d,bound_info_d)
         cuda.synchronize()
