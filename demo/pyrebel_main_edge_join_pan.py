@@ -169,6 +169,7 @@ parser.add_argument("-cw","--crop_width",help="Crop width.")
 parser.add_argument("-cr","--crop_r",help="Crop position from top.")
 parser.add_argument("-cc","--crop_c",help="Crop position from left.")
 parser.add_argument("-or","--output_resolution",help="Output resolution.")
+parser.add_argument("-j","--join_count",help="Sets join_count.")
 args=parser.parse_args()
 
 
@@ -204,9 +205,14 @@ if args.output_resolution:
     OUTPUT_RESOLUTION=int(args.output_resolution)
 else:
     OUTPUT_RESOLUTION=600
+if args.join_count:
+    join_count=int(args.join_count)
+else:
+    join_count=10
 
             
 def process_image(img_array_rgb_orig):
+    global join_count
     start_time=time.time()
     img_array=np.array(Image.fromarray(img_array_rgb_orig).convert('L'))
     img_array_d=cuda.to_device(img_array)
@@ -219,7 +225,7 @@ def process_image(img_array_rgb_orig):
 
     threadsperblock=(16,16)
     blockspergrid=(math.ceil(img_array.shape[0]/16),math.ceil(img_array.shape[1]/16))
-    join_count=10
+    #join_count=10
     n=1
     join_threshold=1
     while 1:
@@ -232,7 +238,7 @@ def process_image(img_array_rgb_orig):
         cuda.synchronize()
         edges_input_d=cuda.to_device(out_image2_d.copy_to_host())
         print("join count",n,"/",join_count,end='\r')
-        if n==join_count:
+        if n>=join_count:
             print()
             break
         n+=1
@@ -407,6 +413,7 @@ def on_press(key):
     global crop_r,crop_c,crop_width
     global edge_threshold
     global img_width,img_height
+    global join_count
     
     step=crop_width//15
     
@@ -461,7 +468,17 @@ def on_press(key):
     if key==keyboard.KeyCode.from_char('T'):
         if edge_threshold>5:
             edge_threshold-=5
-    print("crop_r",crop_r,"crop_c",crop_c,"scale_factor",scale_factor,"edge_threshold",edge_threshold)
+    
+     # `j` lowercase j increases `join_count`
+    if key==keyboard.KeyCode.from_char('j'):
+        if join_count<100:
+            join_count+=5
+            
+     # `J` Uppercase J decreases `join_count`
+    if key==keyboard.KeyCode.from_char('J'):
+        if join_count>5:
+            join_count-=5
+    print("crop_r",crop_r,"crop_c",crop_c,"scale_factor",scale_factor,"edge_threshold",edge_threshold,"join_count",join_count)
                 
 if __name__ == '__main__':
     main()
