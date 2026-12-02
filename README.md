@@ -67,12 +67,13 @@ Below is the sample input image,<br><br>
 ## 5. Abstract focusing
 This is a demo of abstract focusing done using data abstraction. It tries to mimic eye movements / saccades / glance.<br>
 Usage:<br>```python3 pyrebel_main_edge_join_pan.py --input images/lotus.jpg```<br><br>
-You can use keyboard shortcuts to drive focus and movements. `Arrow` keys for movements, `plus / minus` keys for focus and `t` / `shift+t` for edge threshold.<br>
+You can use keyboard shortcuts to drive focus and movements. `Arrow` keys for movements, `plus / minus` keys for focus, `t` / `shift+t` for edge threshold and `j` / `shift+j` for join threshold.<br>
 
 Optional arguments,<br>
    1. ```--camera 1``` Selects camera as input source. (Input `csi_pipeline` / `usb_pipeline` to `Gst.parse_launch()` as required).
    2. ```--output_resolution <value>``` Selects the output resolution. (Defaults to 600).<br>
 
+(Note: Make sure that the dimensions of the input image (camera or file) is greater than `--output_resolution`).
 The output is written to 'output_joined.png'.
 
 ## 6. Pattern recognition demo
