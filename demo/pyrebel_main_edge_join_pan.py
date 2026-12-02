@@ -169,7 +169,7 @@ parser.add_argument("-cw","--crop_width",help="Crop width.")
 parser.add_argument("-cr","--crop_r",help="Crop position from top.")
 parser.add_argument("-cc","--crop_c",help="Crop position from left.")
 parser.add_argument("-or","--output_resolution",help="Output resolution.")
-parser.add_argument("-j","--join_count",help="Sets join_count.")
+parser.add_argument("-j","--join_threshold",help="Sets join_threshold.")
 args=parser.parse_args()
 
 
@@ -205,14 +205,14 @@ if args.output_resolution:
     OUTPUT_RESOLUTION=int(args.output_resolution)
 else:
     OUTPUT_RESOLUTION=600
-if args.join_count:
-    join_count=int(args.join_count)
+if args.join_threshold:
+    join_threshold=int(args.join_threshold)
 else:
-    join_count=10
+    join_threshold=10
 
             
 def process_image(img_array_rgb_orig):
-    global join_count
+    global join_threshold
     start_time=time.time()
     img_array=np.array(Image.fromarray(img_array_rgb_orig).convert('L'))
     img_array_d=cuda.to_device(img_array)
@@ -227,22 +227,22 @@ def process_image(img_array_rgb_orig):
     blockspergrid=(math.ceil(img_array.shape[0]/16),math.ceil(img_array.shape[1]/16))
     #join_count=10
     n=1
-    join_threshold=1
+    join_count=1
     while 1:
         out_image_d=cuda.to_device(edges_input_d.copy_to_host())
-        join_edges[blockspergrid,threadsperblock](edges_input_d,out_image_d,join_threshold,100)
+        join_edges[blockspergrid,threadsperblock](edges_input_d,out_image_d,join_count,100)
         cuda.synchronize()
         edges_input2_d=cuda.to_device(out_image_d.copy_to_host())    
         out_image2_d=cuda.to_device(edges_input2_d.copy_to_host())
-        join_edges[blockspergrid,threadsperblock](edges_input2_d,out_image2_d,join_threshold,255)
+        join_edges[blockspergrid,threadsperblock](edges_input2_d,out_image2_d,join_count,255)
         cuda.synchronize()
         edges_input_d=cuda.to_device(out_image2_d.copy_to_host())
-        print("join count",n,"/",join_count,end='\r')
-        if n>=join_count:
+        print("join count",n,"/",join_threshold,end='\r')
+        if n>=join_threshold:
             print()
             break
         n+=1
-        join_threshold+=1
+        join_count+=1
 
     edges_joined=out_image2_d.copy_to_host()
     
@@ -413,7 +413,7 @@ def on_press(key):
     global crop_r,crop_c,crop_width
     global edge_threshold
     global img_width,img_height
-    global join_count
+    global join_threshold
     
     step=crop_width//15
     
@@ -469,16 +469,16 @@ def on_press(key):
         if edge_threshold>5:
             edge_threshold-=5
     
-     # `j` lowercase j increases `join_count`
+     # `j` lowercase j increases `join_threshold`
     if key==keyboard.KeyCode.from_char('j'):
-        if join_count<100:
-            join_count+=5
+        if join_threshold<100:
+            join_threshold+=5
             
-     # `J` Uppercase J decreases `join_count`
+     # `J` Uppercase J decreases `join_threshold`
     if key==keyboard.KeyCode.from_char('J'):
-        if join_count>5:
-            join_count-=5
-    print("crop_r",crop_r,"crop_c",crop_c,"scale_factor",scale_factor,"edge_threshold",edge_threshold,"join_count",join_count)
+        if join_threshold>5:
+            join_threshold-=5
+    print("crop_r",crop_r,"crop_c",crop_c,"scale_factor",scale_factor,"edge_threshold",edge_threshold,"join_threshold",join_threshold)
                 
 if __name__ == '__main__':
     main()
